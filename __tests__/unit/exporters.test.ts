@@ -57,6 +57,8 @@ describe('exporters', () => {
 
   let getContextSpy: ReturnType<typeof vi.spyOn>;
   let canvasToBlobSpy: ReturnType<typeof vi.spyOn>;
+  let originalCreateObjectURL: typeof URL.createObjectURL;
+  let originalRevokeObjectURL: typeof URL.revokeObjectURL;
 
   beforeEach(() => {
     toBlobMock.mockReset();
@@ -67,6 +69,23 @@ describe('exporters', () => {
     canvasToBlobSpy = vi
       .spyOn(HTMLCanvasElement.prototype, 'toBlob')
       .mockImplementation((cb) => cb(new Blob(['fake'], { type: 'image/png' })));
+
+    // jsdom does not implement real Blob object URLs; stub them so
+    // renderToImage's URL.createObjectURL/revokeObjectURL calls are safe
+    // across jsdom versions.
+    originalCreateObjectURL = URL.createObjectURL;
+    originalRevokeObjectURL = URL.revokeObjectURL;
+    let objectUrlCounter = 0;
+    Object.defineProperty(URL, 'createObjectURL', {
+      writable: true,
+      configurable: true,
+      value: vi.fn(() => `blob:fake-object-url-${objectUrlCounter++}`),
+    });
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      writable: true,
+      configurable: true,
+      value: vi.fn(),
+    });
   });
 
   afterEach(() => {
@@ -74,6 +93,24 @@ describe('exporters', () => {
     getContextSpy?.mockRestore();
     canvasToBlobSpy?.mockRestore();
     vi.restoreAllMocks();
+    if (originalCreateObjectURL !== undefined) {
+      Object.defineProperty(URL, 'createObjectURL', {
+        writable: true,
+        configurable: true,
+        value: originalCreateObjectURL,
+      });
+    } else {
+      Reflect.deleteProperty(URL, 'createObjectURL');
+    }
+    if (originalRevokeObjectURL !== undefined) {
+      Object.defineProperty(URL, 'revokeObjectURL', {
+        writable: true,
+        configurable: true,
+        value: originalRevokeObjectURL,
+      });
+    } else {
+      Reflect.deleteProperty(URL, 'revokeObjectURL');
+    }
   });
 
   describe('formatExportError', () => {
